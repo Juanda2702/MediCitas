@@ -4,10 +4,13 @@ import '../core/app_routes.dart';
 import '../core/app_theme.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_panel.dart';
+import '../widgets/app_status.dart';
 import '../widgets/screen_content.dart';
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
+  const WelcomeScreen({super.key, this.message});
+
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
@@ -77,6 +80,10 @@ class WelcomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  if (message case final error?) ...[
+                    AppMessage(message: error, isError: true),
+                    const SizedBox(height: 12),
+                  ],
                   AppButton(
                     label: 'Iniciar sesión',
                     onPressed: () =>

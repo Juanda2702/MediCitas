@@ -3,13 +3,16 @@ abstract final class FormValidators {
 
   static String? name(String? value) {
     if (value == null || value.trim().isEmpty) return 'Escribe tu nombre.';
+    if (value.trim().length > 120) return 'Usa hasta 120 caracteres.';
     return null;
   }
 
   static String? email(String? value) {
     final email = value?.trim() ?? '';
     if (email.isEmpty) return 'Escribe tu correo electrónico.';
-    if (!_emailPattern.hasMatch(email)) return 'Escribe un correo válido.';
+    if (email.length > 254 || !_emailPattern.hasMatch(email)) {
+      return 'Escribe un correo válido.';
+    }
     return null;
   }
 

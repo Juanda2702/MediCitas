@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function authenticatedProfile() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function administrator() {
+      let profile = authenticatedProfile();
+      return validProfile(profile, request.auth.uid)
+        && profile.rol == 'administrador'
+        && profile.activo == true;
+    }
+
+    function validProfile(data, uid) {
+      let fields = ['uid', 'nombre', 'correo', 'telefono', 'rol', 'activo', 'fechaCreacion'];
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+        && data.uid is string && data.uid == uid
+        && data.nombre is string && data.nombre.size() <= 120
+        && data.nombre.matches('(?s).*\\S.*')
+        && data.correo is string && data.correo.size() <= 254
+        && data.correo == request.auth.token.email
+        && data.telefono is string && data.telefono.size() <= 30
+        && data.telefono.matches('^[0-9+(). -]*$')
+        && data.rol in ['paciente', 'administrador']
+        && data.activo is bool
+        && data.fechaCreacion is timestamp;
+    }
+
+    match /usuarios/{uid} {
+      allow get: if owner(uid) || (verified() && administrator());
+      allow list: if verified() && administrator();
+      allow create: if owner(uid)
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.rol == 'paciente'
+        && request.resource.data.activo == true
+        && request.resource.data.telefono == ''
+        && request.resource.data.fechaCreacion == request.time;
+      allow update: if owner(uid) && verified()
+        && resource.data.rol == 'paciente' && resource.data.activo == true
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['nombre', 'telefono']);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

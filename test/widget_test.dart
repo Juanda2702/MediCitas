@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medicitas/core/app_failure.dart';
 import 'package:medicitas/core/medicitas_app.dart';
+import 'package:medicitas/models/auth_account.dart';
+import 'package:medicitas/models/user.dart';
+
+import 'auth_fakes.dart';
+
 import 'package:medicitas/repositories/startup_repository.dart';
 import 'package:medicitas/usecases/initialize_app.dart';
 
@@ -23,9 +28,20 @@ class _TestStartupRepository implements StartupRepository {
 Future<void> _openApp(
   WidgetTester tester, {
   _TestStartupRepository? repository,
+  TestAuth? auth,
+  TestProfiles? profiles,
 }) async {
+  final authentication = auth ?? TestAuth();
+  final userProfiles = profiles ?? TestProfiles();
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await authentication.changes.close();
+    await userProfiles.changes.close();
+  });
   await tester.pumpWidget(
     MediCitasApp(
+      auth: authentication,
+      profiles: userProfiles,
       initializeApp: InitializeApp(repository ?? _TestStartupRepository()),
     ),
   );
@@ -60,7 +76,9 @@ void main() {
     await tester.enterText(email, 'persona@example.com');
     await _tapButton(tester, 'Solicitar recuperación');
     expect(
-      find.text('El envío de correos de recuperación aún no está disponible.'),
+      find.text(
+        'Si existe una cuenta con ese correo, recibirás un enlace de recuperación.',
+      ),
       findsOneWidget,
     );
   });
@@ -86,10 +104,7 @@ void main() {
 
     await tester.enterText(fields.at(3), 'ejemplo123');
     await _tapButton(tester, 'Crear cuenta');
-    expect(
-      find.text('La creación de cuentas aún no está disponible.'),
-      findsOneWidget,
-    );
+    expect(find.text('Verifica tu correo'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -100,5 +115,131 @@ void main() {
     await _tapButton(tester, 'Reintentar');
     expect(repository.attempts, 2);
     expect(find.text('Te damos la bienvenida'), findsOneWidget);
+  });
+
+  const account = AuthAccount(
+    'test-uid',
+    'persona@example.com',
+    verified: true,
+  );
+
+  testWidgets(
+    'Paciente verificado, cambio de estado del perfil y cierre de sesión',
+    (tester) async {
+      final profiles = TestProfiles(profile: testProfile(account));
+      await _openApp(
+        tester,
+        auth: TestAuth(account: account),
+        profiles: profiles,
+      );
+      expect(find.text('Hola, Persona de prueba'), findsOneWidget);
+      expect(find.text('Reservar cita'), findsOneWidget);
+      profiles.changes.add(testProfile(account, active: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Tu perfil está deshabilitado.'), findsOneWidget);
+      expect(find.text('Reservar cita'), findsNothing);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cerrar sesión'));
+      await tester.pumpAndSettle();
+      expect(find.text('Te damos la bienvenida'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Administrador verificado y módulos pendientes', (tester) async {
+    await _openApp(
+      tester,
+      auth: TestAuth(account: account),
+      profiles: TestProfiles(
+        profile: testProfile(account, role: UserRole.administrador),
+      ),
+    );
+    expect(find.text('Panel de administración'), findsOneWidget);
+    await tester.tap(find.text('Gestión de médicos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Módulo pendiente'), findsOneWidget);
+    expect(find.text('Reservar cita'), findsNothing);
+  });
+
+  testWidgets('Perfil inexistente o con rol desconocido bloquea el acceso', (
+    tester,
+  ) async {
+    final profiles = TestProfiles();
+    await _openApp(
+      tester,
+      auth: TestAuth(account: account),
+      profiles: profiles,
+    );
+    expect(
+      find.text('Tu cuenta no tiene un perfil. Contacta a la clínica.'),
+      findsOneWidget,
+    );
+    profiles.changes.addError(
+      const AppFailure('Tu perfil tiene un rol desconocido.'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tu perfil tiene un rol desconocido.'), findsOneWidget);
+    expect(find.text('Acceso denegado'), findsOneWidget);
+  });
+
+  testWidgets('Activar la verificación de correo habilita el panel', (
+    tester,
+  ) async {
+    const unverified = AuthAccount(
+      'test-uid',
+      'persona@example.com',
+      verified: false,
+    );
+    await _openApp(
+      tester,
+      auth: TestAuth(account: unverified),
+      profiles: TestProfiles(profile: testProfile(unverified)),
+    );
+    expect(find.text('Verifica tu correo'), findsOneWidget);
+    expect(find.text('Reservar cita'), findsNothing);
+    await _tapButton(tester, 'Ya verifiqué mi correo');
+    expect(find.text('Hola, Persona de prueba'), findsOneWidget);
+  });
+
+  testWidgets('Muestra un error de credenciales y permanece en el formulario', (
+    tester,
+  ) async {
+    final auth = TestAuth()
+      ..signInError = const AppFailure(
+        'El correo o la contraseña son incorrectos.',
+      );
+    await _openApp(tester, auth: auth);
+    await _tapButton(tester, 'Iniciar sesión');
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'persona@example.com');
+    await tester.enterText(fields.at(1), 'ejemplo123');
+    await _tapButton(tester, 'Iniciar sesión');
+    expect(
+      find.text('El correo o la contraseña son incorrectos.'),
+      findsOneWidget,
+    );
+  });
+  testWidgets('Un registro incompleto muestra el bloqueo del perfil', (
+    tester,
+  ) async {
+    final auth = TestAuth();
+    final profiles = TestProfiles()
+      ..writeError = const AppFailure('Error de prueba');
+    await _openApp(tester, auth: auth, profiles: profiles);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Crear cuenta'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Persona de prueba');
+    await tester.enterText(fields.at(1), 'persona@example.com');
+    await tester.ensureVisible(fields.at(2));
+    await tester.enterText(fields.at(2), 'ejemplo123');
+    await tester.ensureVisible(fields.at(3));
+    await tester.enterText(fields.at(3), 'ejemplo123');
+    await _tapButton(tester, 'Crear cuenta');
+    expect(find.text('Acceso denegado'), findsOneWidget);
+    expect(
+      find.textContaining('no pudimos confirmar el perfil'),
+      findsOneWidget,
+    );
+    expect(find.text('Verifica tu correo'), findsNothing);
+    expect(auth.verificationCount, 0);
   });
 }
