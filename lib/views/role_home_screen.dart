@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/user.dart';
 import '../viewmodels/session_viewmodel.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_panel.dart';
@@ -9,27 +8,17 @@ import '../widgets/app_status.dart';
 import '../widgets/screen_content.dart';
 
 class RoleHomeScreen extends StatelessWidget {
-  const RoleHomeScreen({super.key, required this.user});
-
-  final ClinicUser user;
+  const RoleHomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionViewModel>();
-    final admin = user.role == UserRole.administrador;
-    final entries = admin
-        ? const [
-            ('Gestión de médicos', Icons.medical_services_outlined),
-            ('Gestión de horarios', Icons.schedule_outlined),
-            ('Gestión de citas', Icons.calendar_month_outlined),
-            ('Gestión de usuarios', Icons.group_outlined),
-          ]
-        : const [
-            ('Reservar cita', Icons.event_available_outlined),
-            ('Mis citas', Icons.calendar_month_outlined),
-            ('Historial', Icons.history),
-            ('Perfil', Icons.person_outline),
-          ];
+    const entries = [
+      ('Gestión de médicos', Icons.medical_services_outlined),
+      ('Gestión de horarios', Icons.schedule_outlined),
+      ('Gestión de citas', Icons.calendar_month_outlined),
+      ('Gestión de usuarios', Icons.group_outlined),
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('MediCitas')),
       body: ScreenContent(
@@ -40,7 +29,7 @@ class RoleHomeScreen extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  admin ? 'Panel de administración' : 'Hola, ${user.name}',
+                  'Panel de administración',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),

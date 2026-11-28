@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../repositories/auth_repository.dart';
 import '../repositories/profile_repository.dart';
+import '../repositories/patient_repository.dart';
 import '../usecases/initialize_app.dart';
 import '../viewmodels/startup_viewmodel.dart';
 import '../views/startup_screen.dart';
@@ -15,11 +16,13 @@ class MediCitasApp extends StatelessWidget {
     required this.initializeApp,
     required this.auth,
     required this.profiles,
+    required this.patient,
   });
 
   final InitializeApp initializeApp;
   final AuthRepository auth;
   final ProfileRepository profiles;
+  final PatientRepository patient;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +30,7 @@ class MediCitasApp extends StatelessWidget {
       providers: [
         Provider<AuthRepository>.value(value: auth),
         Provider<ProfileRepository>.value(value: profiles),
+        Provider<PatientRepository>.value(value: patient),
         ChangeNotifierProvider(
           create: (_) => StartupViewModel(initializeApp)..start(),
         ),

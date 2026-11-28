@@ -51,6 +51,113 @@ service cloud.firestore {
           .hasOnly(['nombre', 'telefono']);
     }
 
+    function patient() {
+      return verified() && activePatient();
+    }
+
+    function activePatient() {
+      let profile = authenticatedProfile();
+      return profile.uid == request.auth.uid
+        && profile.correo == request.auth.token.email
+        && profile.rol == 'paciente' && profile.activo == true;
+    }
+
+    function doctorPath(id) {
+      return /databases/$(database)/documents/medicos/$(id);
+    }
+
+    function slotPath(doctorId, slotId) {
+      return /databases/$(database)/documents/medicos/$(doctorId)/horarios/$(slotId);
+    }
+
+    function appointmentPath(id) {
+      return /databases/$(database)/documents/citas/$(id);
+    }
+
+    function validSlot(slotId, slot) {
+      return slot.fecha is timestamp && slot.fin is timestamp
+        && slot.fecha < slot.fin && slot.fecha > request.time
+        && slot.fecha.seconds() == 0 && slot.fecha.nanos() == 0
+        && slotId == string(slot.fecha.toMillis());
+    }
+
+    function relatedAppointment(data, doctorId, slotId, slot) {
+      return data.pacienteId == request.auth.uid
+        && data.medicoId == doctorId && data.horario == slotId
+        && data.fecha == slot.fecha && data.fin == slot.fin;
+    }
+
+    function occupiesSlot(doctorId, slotId, slot, appointmentId) {
+      let appointment = appointmentPath(appointmentId);
+      let after = getAfter(appointment).data;
+      return get(doctorPath(doctorId)).data.activo == true
+        && !exists(appointment) && after.estado == 'reservada'
+        && relatedAppointment(after, doctorId, slotId, slot);
+    }
+
+    function releasesSlot(doctorId, slotId, slot) {
+      let appointment = appointmentPath(slot.citaId);
+      let before = get(appointment).data;
+      return before.estado == 'reservada'
+        && relatedAppointment(before, doctorId, slotId, slot)
+        && getAfter(appointment).data.estado == 'cancelada';
+    }
+
+    function validReservation(id, data) {
+      let fields = ['id', 'pacienteId', 'medicoId', 'pacienteNombre',
+        'medicoNombre', 'especialidad', 'fecha', 'fin', 'horario', 'estado',
+        'fechaCreacion'];
+      let doctor = get(doctorPath(data.medicoId)).data;
+      let path = slotPath(data.medicoId, data.horario);
+      let slot = get(path).data;
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+        && data.id == id && data.medicoId is string && data.horario is string
+        && data.pacienteNombre == authenticatedProfile().nombre
+        && doctor.activo == true && data.medicoNombre == doctor.nombre
+        && data.especialidad == doctor.especialidad
+        && data.estado == 'reservada' && data.fechaCreacion == request.time
+        && validSlot(data.horario, slot)
+        && relatedAppointment(data, data.medicoId, data.horario, slot)
+        && slot.citaId == null && getAfter(path).data.citaId == id;
+    }
+
+    function validCancellation(id, before, after) {
+      let path = slotPath(before.medicoId, before.horario);
+      return before.estado == 'reservada' && before.fecha > request.time
+        && after.estado == 'cancelada'
+        && after.diff(before).affectedKeys().hasOnly(['estado'])
+        && get(path).data.citaId == id && getAfter(path).data.citaId == null;
+    }
+
+    match /medicos/{medicoId} {
+      allow read: if patient() && resource.data.activo == true;
+
+      match /horarios/{horarioId} {
+        allow list: if patient() && get(doctorPath(medicoId)).data.activo == true;
+        allow get: if patient() && (
+          get(doctorPath(medicoId)).data.activo == true
+          || (resource.data.citaId is string
+            && get(appointmentPath(resource.data.citaId)).data.pacienteId == request.auth.uid)
+        );
+        allow update: if patient()
+          && validSlot(horarioId, resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['citaId'])
+          && (
+            (resource.data.citaId == null && request.resource.data.citaId is string
+              && occupiesSlot(medicoId, horarioId, resource.data, request.resource.data.citaId))
+            || (resource.data.citaId is string && request.resource.data.citaId == null
+              && releasesSlot(medicoId, horarioId, resource.data))
+          );
+      }
+    }
+
+    match /citas/{id} {
+      allow read: if patient() && resource.data.pacienteId == request.auth.uid;
+      allow create: if patient() && validReservation(id, request.resource.data);
+      allow update: if patient() && resource.data.pacienteId == request.auth.uid
+        && validCancellation(id, resource.data, request.resource.data);
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

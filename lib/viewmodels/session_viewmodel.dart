@@ -33,6 +33,7 @@ class SessionViewModel extends ChangeNotifier {
   bool _initialized = false;
   bool _loadingProfile = false;
   bool _busy = false;
+  bool _refreshingAccount = false;
   ClinicUser? _profile;
   String? _authError;
   String? _profileError;
@@ -43,6 +44,7 @@ class SessionViewModel extends ChangeNotifier {
   bool get initialized => _initialized;
   bool get loadingProfile => _loadingProfile;
   bool get busy => _busy;
+  bool get refreshingAccount => _refreshingAccount;
   ClinicUser? get profile => _profile;
   String? get authError => _authError;
   String? get profileError => _profileError;
@@ -148,12 +150,16 @@ class SessionViewModel extends ChangeNotifier {
     return 'Enviamos un correo de verificación a ${_account?.email}.';
   });
 
-  Future<void> refreshAccount() => _run(() async {
-    await _auth.refreshAccount();
-    return _account?.verified == true
-        ? null
-        : 'Tu correo aún está pendiente de verificación.';
-  });
+  Future<void> refreshAccount() {
+    if (_busy) return Future.value();
+    _refreshingAccount = true;
+    return _run(() async {
+      await _auth.refreshAccount();
+      return _account?.verified == true
+          ? null
+          : 'Tu correo aún está pendiente de verificación.';
+    }, beforeFinish: () => _refreshingAccount = false);
+  }
 
   Future<void> signOut() => _run(() async {
     await _auth.signOut();

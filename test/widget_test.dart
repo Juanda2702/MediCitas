@@ -3,9 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medicitas/core/app_failure.dart';
 import 'package:medicitas/core/medicitas_app.dart';
 import 'package:medicitas/models/auth_account.dart';
+import 'package:medicitas/models/doctor.dart';
+import 'package:medicitas/models/schedule.dart';
+import 'package:medicitas/widgets/patient_components.dart';
 import 'package:medicitas/models/user.dart';
 
 import 'auth_fakes.dart';
+import 'patient_fake.dart';
 
 import 'package:medicitas/repositories/startup_repository.dart';
 import 'package:medicitas/usecases/initialize_app.dart';
@@ -30,17 +34,21 @@ Future<void> _openApp(
   _TestStartupRepository? repository,
   TestAuth? auth,
   TestProfiles? profiles,
+  TestPatientRepository? patient,
 }) async {
   final authentication = auth ?? TestAuth();
   final userProfiles = profiles ?? TestProfiles();
+  final patientRepository = patient ?? TestPatientRepository();
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await authentication.changes.close();
     await userProfiles.changes.close();
+    await patientRepository.close();
   });
   await tester.pumpWidget(
     MediCitasApp(
       auth: authentication,
+      patient: patientRepository,
       profiles: userProfiles,
       initializeApp: InitializeApp(repository ?? _TestStartupRepository()),
     ),
@@ -51,6 +59,7 @@ Future<void> _openApp(
 Future<void> _tapButton(WidgetTester tester, String label) async {
   final button = find.widgetWithText(FilledButton, label);
   await tester.ensureVisible(button);
+  await tester.pump();
   await tester.tap(button);
   await tester.pumpAndSettle();
 }
@@ -242,4 +251,90 @@ void main() {
     expect(find.text('Verifica tu correo'), findsNothing);
     expect(auth.verificationCount, 0);
   });
+  testWidgets('Navega entre secciones y muestra estados vacíos en móvil', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _openApp(
+      tester,
+      auth: TestAuth(account: account),
+      profiles: TestProfiles(profile: testProfile(account)),
+    );
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Tu agenda está libre'), findsOneWidget);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Médicos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aún no hay médicos disponibles'), findsOneWidget);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Citas'));
+    await tester.pumpAndSettle();
+    expect(find.text('No tienes citas próximas'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tu historial está vacío'), findsOneWidget);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Perfil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Correo verificado'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Busca por especialidad, reserva, cancela y consulta el historial',
+    (tester) async {
+      const doctor = Doctor(
+        id: 'doctor-prueba',
+        name: 'Profesional de prueba',
+        specialty: 'Atención general',
+        featured: true,
+      );
+      final starts = DateTime.now().add(const Duration(days: 2));
+      final slot = Schedule(
+        id: 'horario-prueba',
+        doctorId: doctor.id,
+        startsAt: starts,
+        endsAt: starts.add(const Duration(minutes: 30)),
+      );
+      final repository = TestPatientRepository(
+        doctors: [doctor],
+        schedules: [slot],
+      );
+      await _openApp(
+        tester,
+        auth: TestAuth(account: account),
+        profiles: TestProfiles(profile: testProfile(account)),
+        patient: repository,
+      );
+
+      await _tapButton(tester, 'Reservar cita');
+      await tester.enterText(find.byType(TextFormField), 'atencion');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilterChip, doctor.specialty));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(doctor.name));
+      await tester.pumpAndSettle();
+      expect(find.text('Horarios disponibles'), findsOneWidget);
+      final hour = find.widgetWithText(ChoiceChip, patientHour(starts));
+      await tester.ensureVisible(hour);
+      await tester.pump();
+      await tester.tap(hour);
+      await tester.pumpAndSettle();
+      await _tapButton(tester, 'Reservar cita');
+      await _tapButton(tester, 'Confirmar cita');
+      expect(find.text('Tu cita quedó reservada.'), findsOneWidget);
+      expect(find.text('Reservada'), findsOneWidget);
+
+      final cancel = find.widgetWithText(TextButton, 'Cancelar cita');
+      await tester.ensureVisible(cancel);
+      await tester.pump();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(find.text('Conservar cita'), findsOneWidget);
+      await _tapButton(tester, 'Confirmar cancelación');
+      expect(find.text('Tu cita fue cancelada.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Historial'));
+      await tester.pumpAndSettle();
+      expect(find.text('Citas canceladas'), findsOneWidget);
+      expect(find.text('Cancelada'), findsOneWidget);
+    },
+  );
 }

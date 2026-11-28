@@ -29,45 +29,47 @@ class FirestoreProfileDataSource {
   }
 
   Stream<ClinicUser?> watchProfile(AuthAccount account) =>
-      _document(account.uid).snapshots(includeMetadataChanges: true).map((
-        snapshot,
-      ) {
-        if (snapshot.metadata.isFromCache ||
-            snapshot.metadata.hasPendingWrites) {
-          throw const AppFailure(
-            'No pudimos confirmar tu perfil. Revisa tu conexión.',
-          );
-        }
-        final data = snapshot.data();
-        if (data == null) return null;
-        final role = switch (data['rol']) {
-          'paciente' => UserRole.paciente,
-          'administrador' => UserRole.administrador,
-          _ => throw const AppFailure('Tu perfil tiene un rol desconocido.'),
-        };
-        final name = data['nombre'];
-        final phone = data['telefono'];
-        final active = data['activo'];
-        final createdAt = data['fechaCreacion'];
-        if (data['uid'] != account.uid ||
-            data['correo'] != account.email ||
-            name is! String ||
-            name.trim().isEmpty ||
-            name.length > 120 ||
-            phone is! String ||
-            phone.length > 30 ||
-            active is! bool ||
-            createdAt is! Timestamp) {
-          throw const AppFailure('Tu perfil contiene datos inválidos.');
-        }
-        return ClinicUser(
-          id: account.uid,
-          name: name,
-          email: account.email,
-          phone: phone,
-          role: role,
-          active: active,
-          createdAt: createdAt.toDate(),
-        );
-      });
+      _document(account.uid)
+          .snapshots(includeMetadataChanges: true)
+          .where((snapshot) => !snapshot.metadata.hasPendingWrites)
+          .map((snapshot) {
+            if (snapshot.metadata.isFromCache) {
+              throw const AppFailure(
+                'No pudimos confirmar tu perfil. Revisa tu conexión.',
+              );
+            }
+            final data = snapshot.data();
+            if (data == null) return null;
+            final role = switch (data['rol']) {
+              'paciente' => UserRole.paciente,
+              'administrador' => UserRole.administrador,
+              _ => throw const AppFailure(
+                'Tu perfil tiene un rol desconocido.',
+              ),
+            };
+            final name = data['nombre'];
+            final phone = data['telefono'];
+            final active = data['activo'];
+            final createdAt = data['fechaCreacion'];
+            if (data['uid'] != account.uid ||
+                data['correo'] != account.email ||
+                name is! String ||
+                name.trim().isEmpty ||
+                name.length > 120 ||
+                phone is! String ||
+                phone.length > 30 ||
+                active is! bool ||
+                createdAt is! Timestamp) {
+              throw const AppFailure('Tu perfil contiene datos inválidos.');
+            }
+            return ClinicUser(
+              id: account.uid,
+              name: name,
+              email: account.email,
+              phone: phone,
+              role: role,
+              active: active,
+              createdAt: createdAt.toDate(),
+            );
+          });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_routes.dart';
+import '../models/user.dart';
 import '../viewmodels/auth_form_viewmodel.dart';
 import '../viewmodels/session_viewmodel.dart';
 import '../widgets/app_button.dart';
@@ -10,6 +11,7 @@ import '../widgets/app_status.dart';
 import '../widgets/screen_content.dart';
 import 'auth_screen.dart';
 import 'role_home_screen.dart';
+import 'patient_shell.dart';
 import 'welcome_screen.dart';
 
 class SessionScreen extends StatelessWidget {
@@ -30,16 +32,16 @@ class SessionScreen extends StatelessWidget {
     }
 
     final profile = model.profile;
-    if (account.verified && profile != null && model.profileError == null) {
-      return RoleHomeScreen(
-        key: ValueKey((profile.id, profile.role)),
-        user: profile,
-      );
+    final verified = account.verified && !model.refreshingAccount;
+    if (verified && profile != null && model.profileError == null) {
+      if (profile.role == UserRole.paciente) {
+        return PatientShell(key: ValueKey(profile.id), user: profile);
+      }
+      return RoleHomeScreen(key: ValueKey((profile.id, profile.role)));
     }
 
     final profileError = model.profileError;
-    final verifying =
-        !account.verified && profile != null && profileError == null;
+    final verifying = !verified && profile != null && profileError == null;
     return Scaffold(
       appBar: AppBar(title: const Text('MediCitas')),
       body: ScreenContent(
