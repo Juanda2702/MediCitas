@@ -37,6 +37,8 @@ service cloud.firestore {
 
     match /usuarios/{uid} {
       allow get: if owner(uid) || (verified() && administrator());
+      allow update: if admin() && resource.data.uid == uid && resource.data.rol == 'paciente'
+        && changedOnly(['activo']) && request.resource.data.activo is bool;
       allow list: if verified() && administrator();
       allow create: if owner(uid)
         && validProfile(request.resource.data, uid)
@@ -51,6 +53,30 @@ service cloud.firestore {
           .hasOnly(['nombre', 'telefono']);
     }
 
+    function admin() { return verified() && administrator(); }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function validDoctor(d) {
+      return d.nombre is string && d.nombre.matches('(?s).*\\S.*') && d.nombre.size() <= 120
+        && d.especialidad is string && d.especialidad.matches('(?s).*\\S.*') && d.especialidad.size() <= 120
+        && d.descripcion is string && d.descripcion.size() <= 2000
+        && d.experiencia is string && d.experiencia.size() <= 1000
+        && d.activo is bool && d.destacado is bool
+        && (d.valoracion == null || (d.valoracion is number && d.valoracion >= 1 && d.valoracion <= 5));
+    }
+    function doctorFields() {return ['nombre','especialidad','descripcion','experiencia','activo','destacado','valoracion'];}
+    function versionPath(id){return /databases/$(database)/documents/agendas/$(id);}
+    function revised(id){
+      let p=versionPath(id);
+      return getAfter(p).data.revision == (exists(p) ? get(p).data.revision + 1 : 1);
+    }
+    match /agendas/{id}{
+      allow get: if admin();
+      allow create,update: if admin() && exists(doctorPath(id))
+        && request.resource.data.keys().hasOnly(['revision'])
+        && request.resource.data.revision is int && revised(id);
+    }
     function patient() {
       return verified() && activePatient();
     }
@@ -130,9 +156,31 @@ service cloud.firestore {
     }
 
     match /medicos/{medicoId} {
+      allow read: if admin();
+      allow create: if admin() && request.resource.data.keys().hasOnly(doctorFields()) && validDoctor(request.resource.data);
+      allow update: if admin() && changedOnly(doctorFields()) && validDoctor(request.resource.data);
       allow read: if patient() && resource.data.activo == true;
 
       match /horarios/{horarioId} {
+        function availableSlot(){
+          let d=request.resource.data;
+          return d.keys().hasOnly(['fecha','fin','citaId']) && d.citaId == null
+            && validSlot(horarioId,d) && d.fin.seconds()==0 && d.fin.nanos()==0
+            && d.fin-d.fecha <= duration.value(24,'h');
+        }
+        function adminRelease(){
+          let id=resource.data.citaId;
+          let a=get(appointmentPath(id)).data;
+          return a.medicoId==medicoId && a.horario==horarioId && a.estado=='reservada'
+            && a.fecha==resource.data.fecha && a.fecha>request.time
+            && getAfter(appointmentPath(id)).data.estado=='cancelada';
+        }
+        allow read: if admin();
+        allow create: if admin() && revised(medicoId) && availableSlot();
+        allow update: if admin() && resource.data.citaId==null && revised(medicoId) && availableSlot();
+        allow delete: if admin() && resource.data.citaId==null && revised(medicoId);
+        allow update: if admin() && changedOnly(['citaId']) && request.resource.data.citaId==null
+          && resource.data.citaId is string && adminRelease();
         allow list: if patient() && get(doctorPath(medicoId)).data.activo == true;
         allow get: if patient() && (
           get(doctorPath(medicoId)).data.activo == true
@@ -152,6 +200,11 @@ service cloud.firestore {
     }
 
     match /citas/{id} {
+      allow read: if admin();
+      allow update: if admin() && (validCancellation(id,resource.data,request.resource.data)
+        || (changedOnly(['estado']) && resource.data.estado=='reservada'
+          && request.resource.data.estado=='finalizada' && resource.data.fin<=request.time
+          && get(slotPath(resource.data.medicoId,resource.data.horario)).data.citaId==id));
       allow read: if patient() && resource.data.pacienteId == request.auth.uid;
       allow create: if patient() && validReservation(id, request.resource.data);
       allow update: if patient() && resource.data.pacienteId == request.auth.uid

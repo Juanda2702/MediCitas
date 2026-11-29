@@ -143,3 +143,42 @@ await expectStatus(200, reserve(loser, rejectedId));
 await expectStatus(200, commit(winner.token, [patch('usuarios/' + winner.uid, { telefono: '+52 555 000 0000' })]));
 await expectStatus(403, commit(winner.token, [patch('usuarios/' + winner.uid, { rol: 'administrador' })]));
 console.log('Reglas verificadas: acceso, reserva atómica, concurrencia, cancelación y perfil.');
+const admin = await createUser('admin');
+const adminProfile = { uid: admin.uid, nombre: admin.name, correo: admin.email,
+  telefono: '', rol: 'administrador', activo: true, fechaCreacion: new Date() };
+await save('usuarios/' + admin.uid, adminProfile);
+const newDoctor = 'admin-' + runId;
+const path = 'medicos/' + newDoctor;
+const createDoctor = { update: { name: db + '/' + path, fields: fields({
+  ...doctor, descripcion: '', experiencia: '', destacado: false, valoracion: null,
+}) } };
+await expectStatus(403, commit(patient.token,[createDoctor]));
+await expectStatus(403, commit(admin.unverified,[createDoctor]));
+await expectStatus(200, commit(admin.token,[createDoctor]));
+await expectStatus(200, commit(admin.token,[patch(path,{destacado:true,especialidad:'Especialidad de prueba'})]));
+await expectStatus(403, commit(admin.token,[patch(path,{rol:'administrador'})]));
+const newSlot=path+'/horarios/'+slotId;
+const revision={ update:{name:db+'/agendas/'+newDoctor,fields:{revision:{integerValue:'1'}}}};
+const slotWrite={update:{name:db+'/'+newSlot,fields:fields({fecha:starts,fin:ends,citaId:null})}};
+await expectStatus(403,commit(admin.token,[slotWrite]));
+await expectStatus(403,commit(patient.token,[revision,slotWrite]));
+await expectStatus(200,commit(admin.token,[revision,slotWrite]));
+const activePath='citas/'+rejectedId;
+await expectStatus(403,commit(admin.token,[patch(activePath,{estado:'finalizada'})]));
+await expectStatus(403,commit(admin.token,[{delete:db+'/'+slotPath}]));
+await expectStatus(200,commit(admin.token,[patch(activePath,{estado:'cancelada'}),patch(slotPath,{citaId:null})]));
+const pastStart=new Date(starts.valueOf()-86400000);
+const pastEnd=new Date(ends.valueOf()-86400000);
+const pastId=String(pastStart.valueOf());
+const pastVisit=runId+'-past';
+await save(doctorPath+'/horarios/'+pastId,{fecha:pastStart,fin:pastEnd,citaId:pastVisit});
+await save('citas/'+pastVisit,{medicoId:doctorId,horario:pastId,fecha:pastStart,fin:pastEnd,estado:'reservada',pacienteId:winner.uid});
+await expectStatus(200,commit(admin.token,[patch('citas/'+pastVisit,{estado:'finalizada'})]));
+await expectStatus(403,commit(admin.token,[patch('usuarios/'+winner.uid,{correo:'otro@example.test'})]));
+await expectStatus(200,commit(admin.token,[patch('usuarios/'+winner.uid,{activo:false})]));
+await expectStatus(403,request(base+'/'+doctorPath,{token:winner.token}));
+await expectStatus(200,commit(admin.token,[patch('usuarios/'+winner.uid,{activo:true})]));
+await save('usuarios/'+admin.uid,{...adminProfile,activo:false});
+await expectStatus(403,commit(admin.token,[patch(path,{activo:false})]));
+console.log('Permisos y operaciones administrativas verificados.');
+

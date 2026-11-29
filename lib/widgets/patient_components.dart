@@ -32,7 +32,7 @@ class PatientCard extends StatelessWidget {
         ),
       ],
     ),
-    child: child,
+    child: Material(type: MaterialType.transparency, child: child),
   );
 }
 
@@ -134,7 +134,6 @@ class DoctorAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = Uri.tryParse(doctor.photoUrl ?? '');
     final fallback = Center(
       child: Icon(
         Icons.medical_services_outlined,
@@ -146,18 +145,7 @@ class DoctorAvatar extends StatelessWidget {
       borderRadius: BorderRadius.circular(size * .3),
       child: ColoredBox(
         color: const Color(0xFFE5F0F8),
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: url?.scheme == 'https' && url!.hasAuthority
-              ? Image.network(
-                  url.toString(),
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) => fallback,
-                )
-              : fallback,
-        ),
+        child: SizedBox(width: size, height: size, child: fallback),
       ),
     );
   }
@@ -198,6 +186,12 @@ class DoctorCard extends StatelessWidget {
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (doctor.experience.isNotEmpty)
+                      Text(
+                        doctor.experience,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     if (doctor.rating case final rating?)
                       Text(
                         '★ ${NumberFormat('0.0', 'es_MX').format(rating)}',

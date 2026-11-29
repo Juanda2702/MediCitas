@@ -158,13 +158,17 @@ class _PatientProfileState extends State<PatientProfile> {
         ],
         if (session.busy)
           const LinearProgressIndicator(semanticsLabel: 'Procesando solicitud'),
-        TextButton(
-          onPressed: disabled ? null : session.sendVerification,
-          child: const Text('Reenviar verificación de correo'),
-        ),
-        AppButton(
-          label: 'Cerrar sesión',
-          outlined: true,
+        if (!verified)
+          TextButton(
+            onPressed: disabled ? null : session.sendVerification,
+            child: const Text('Reenviar verificación de correo'),
+          ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.logout),
+          label: const Text('Cerrar sesión'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
           onPressed: disabled ? null : session.signOut,
         ),
       ],

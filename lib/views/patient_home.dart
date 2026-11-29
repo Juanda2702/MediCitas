@@ -59,7 +59,7 @@ class PatientHome extends StatelessWidget {
                     Semantics(
                       header: true,
                       child: Text(
-                        'Hola, ${user.name}',
+                        'Hola, ${user.name.trim().split(RegExp(r'\s+')).first}',
                         style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(
                               color: Colors.white,
@@ -90,6 +90,7 @@ class PatientHome extends StatelessWidget {
         ),
         const SizedBox(height: 22),
         Wrap(
+          alignment: WrapAlignment.center,
           spacing: 8,
           runSpacing: 8,
           children: [
